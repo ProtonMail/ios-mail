@@ -19,11 +19,15 @@ import InboxDesignSystem
 import SwiftUI
 
 struct MailboxLiquidComposeToolbarButton: ToolbarContent {
+    /// Hidden in the split layout, where compose lives in the detail column's toolbar.
+    var isHidden: Bool = false
+    /// On iPhone Duo the button goes to the top of the vertical bar instead of the bottom bar.
+    var prefersPinnedPlacement: Bool = false
     let action: () -> Void
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .bottomBar) {
-            Button(L10n.Mailbox.compose, image: DS.Icon.icPenSquare, action: action)
+        if !isHidden {
+            MailboxComposeToolbarItem(prefersPinnedPlacement: prefersPinnedPlacement, action: action)
         }
     }
 }

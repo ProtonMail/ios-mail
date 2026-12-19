@@ -28,6 +28,8 @@ struct MainToolbar<AvatarView: View>: ViewModifier {
     @EnvironmentObject private var upsellCoordinator: UpsellCoordinator
     @Environment(\.upsellEligibility) private var upsellEligibility
     @ObservedObject private var selectionMode: SelectionModeState
+    /// `false` in the split layout, where the sidebar is a column with its own system toggle.
+    let showsMenuButton: Bool
     let onEvent: (MainToolbarEvent) -> Void
     let avatarView: () -> AvatarView
 
@@ -40,11 +42,13 @@ struct MainToolbar<AvatarView: View>: ViewModifier {
     init(
         title: LocalizedStringResource,
         selectionMode: SelectionModeState,
+        showsMenuButton: Bool = true,
         onEvent: @escaping (MainToolbarEvent) -> Void,
         avatarView: @escaping () -> AvatarView
     ) {
         self.title = title
         self.selectionMode = selectionMode
+        self.showsMenuButton = showsMenuButton
         self.onEvent = onEvent
         self.avatarView = avatarView
     }
@@ -94,12 +98,31 @@ struct MainToolbar<AvatarView: View>: ViewModifier {
                         .clipShape(.circle)
                 }
             }
+            avatarToolbarItem
+        }
+    }
+
+    /// The account avatar is a custom view. On iPhone Duo it's allowed into the vertical bar explicitly,
+    /// since custom views stay horizontal by default.
+    @ToolbarContentBuilder
+    @available(iOS 26, *)
+    private var avatarToolbarItem: some ToolbarContent {
+        if #available(iOS 27.1, *) {
             ToolbarItem(placement: .topBarTrailing) {
-                avatarView()
-                    .frame(width: 26, height: 26)
-                    .clipShape(.circle)
+                avatar
+            }
+            .axisBehavior(.verticalPreferred)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                avatar
             }
         }
+    }
+
+    private var avatar: some View {
+        avatarView()
+            .frame(width: 26, height: 26)
+            .clipShape(.circle)
     }
 
     @ToolbarContentBuilder
@@ -125,6 +148,13 @@ struct MainToolbar<AvatarView: View>: ViewModifier {
 
     @ToolbarContentBuilder
     private var leadingToolbarItem: some ToolbarContent {
+        if showsMenuButton || state == .selection {
+            menuOrCancelToolbarItem
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var menuOrCancelToolbarItem: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button(state.name, image: state.image) {
                 switch state {
@@ -182,12 +212,19 @@ extension View {
     func mainToolbar(
         title: LocalizedStringResource,
         selectionMode: SelectionModeState? = nil,
+        showsMenuButton: Bool = true,
         onEvent: @escaping (MainToolbarEvent) -> Void,
         @ViewBuilder avatarView: @escaping () -> some View
     ) -> some View {
         let selectionMode = selectionMode ?? SelectionModeState()
         return modifier(
-            MainToolbar(title: title, selectionMode: selectionMode, onEvent: onEvent, avatarView: avatarView)
+            MainToolbar(
+                title: title,
+                selectionMode: selectionMode,
+                showsMenuButton: showsMenuButton,
+                onEvent: onEvent,
+                avatarView: avatarView
+            )
         )
     }
 }

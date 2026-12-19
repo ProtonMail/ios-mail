@@ -32,6 +32,7 @@ extension View {
 
 private struct AdaptivePresentationModifier<ModalContent: View>: ViewModifier {
     @Environment(\.userInterfaceIdiom) private var interfaceIdiom
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let isPresented: Binding<Bool>
     let modalContent: () -> ModalContent
 
@@ -40,6 +41,8 @@ private struct AdaptivePresentationModifier<ModalContent: View>: ViewModifier {
             content
                 .sheet(isPresented: isPresented) {
                     modalContent()
+                        // iPhone Duo inner display: a trailing sheet gets the vertical bar (centered ones don't).
+                        .trailingSheetPlacement(isPresenterRegularWidth: horizontalSizeClass == .regular)
                 }
         } else {
             content

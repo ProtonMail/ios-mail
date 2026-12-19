@@ -48,6 +48,7 @@ struct HomeScreen: View {
     @EnvironmentObject private var toastStateStore: ToastStateStore
     @EnvironmentObject private var userAttributionService: UserAttributionService
     @Environment(\.mainWindowSize) var mainWindowSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @StateObject private var appRoute: AppRouteState
     @StateObject private var composerCoordinator: ComposerCoordinator
     @StateObject private var upsellEligibilityPublisher: UpsellEligibilityPublisher
@@ -113,7 +114,12 @@ struct HomeScreen: View {
                 mailSettingsLiveQuery: mailSettingsLiveQuery,
                 appRoute: appRoute,
                 userSession: userSession,
-                draftPresenter: composerCoordinator.draftPresenter
+                draftPresenter: composerCoordinator.draftPresenter,
+                sidebarColumn: SidebarScreen(
+                    screenModel: sidebarModel,
+                    presentation: .column,
+                    selectedItem: handleSidebarSelection
+                )
             )
             .introductionViews(
                 dependencies: .init(
@@ -124,49 +130,10 @@ struct HomeScreen: View {
             .environmentObject(composerCoordinator)
             .environment(messageQuickLook)
 
-            SidebarScreen(screenModel: sidebarModel) { selectedItem in
-                switch selectedItem {
-                case .upsell(let upsellType):
-                    presentUpsellScreen(ofType: upsellType)
-                case .system(let systemFolder):
-                    appRoute.updateRoute(
-                        to: .mailbox(
-                            selectedMailbox: .systemFolder(
-                                labelId: systemFolder.folderID,
-                                systemFolder: systemFolder.type
-                            )))
-                case .other(let otherItem):
-                    switch otherItem.type {
-                    case .bugReport:
-                        modalState = .reportProblem
-                    case .contacts:
-                        modalState = .contacts
-                    case .createFolder, .createLabel:
-                        modalState = .labelOrFolderCreation
-                    case .settings:
-                        modalState = .settings
-                    case .shareLogs:
-                        presentShareFileController()
-                    case .subscriptions:
-                        modalState = .subscriptions
-                    }
-                case .label(let label):
-                    appRoute.updateRoute(
-                        to: .mailbox(
-                            selectedMailbox: .customLabel(
-                                labelId: label.labelID,
-                                name: label.name.stringResource
-                            )))
-                case .folder(let folder):
-                    appRoute.updateRoute(
-                        to: .mailbox(
-                            selectedMailbox: .customFolder(
-                                labelId: folder.folderID,
-                                name: folder.name.stringResource
-                            )))
-                }
+            if horizontalSizeClass != .regular {
+                SidebarScreen(screenModel: sidebarModel, selectedItem: handleSidebarSelection)
+                    .zIndex(appUIStateStore.sidebarState.zIndex)
             }
-            .zIndex(appUIStateStore.sidebarState.zIndex)
         }
         .composer(screen: .home, coordinator: composerCoordinator)
         .onReceive(composerCoordinator.messageSent) {
@@ -198,6 +165,50 @@ struct HomeScreen: View {
         .environmentObject(upsellCoordinator)
         .environmentObject(userAttributionService)
         .environment(\.upsellEligibility, upsellEligibilityPublisher.state)
+        .detectsVerticalToolbar()
+    }
+
+    private func handleSidebarSelection(_ selectedItem: SidebarItem) {
+        switch selectedItem {
+        case .upsell(let upsellType):
+            presentUpsellScreen(ofType: upsellType)
+        case .system(let systemFolder):
+            appRoute.updateRoute(
+                to: .mailbox(
+                    selectedMailbox: .systemFolder(
+                        labelId: systemFolder.folderID,
+                        systemFolder: systemFolder.type
+                    )))
+        case .other(let otherItem):
+            switch otherItem.type {
+            case .bugReport:
+                modalState = .reportProblem
+            case .contacts:
+                modalState = .contacts
+            case .createFolder, .createLabel:
+                modalState = .labelOrFolderCreation
+            case .settings:
+                modalState = .settings
+            case .shareLogs:
+                presentShareFileController()
+            case .subscriptions:
+                modalState = .subscriptions
+            }
+        case .label(let label):
+            appRoute.updateRoute(
+                to: .mailbox(
+                    selectedMailbox: .customLabel(
+                        labelId: label.labelID,
+                        name: label.name.stringResource
+                    )))
+        case .folder(let folder):
+            appRoute.updateRoute(
+                to: .mailbox(
+                    selectedMailbox: .customFolder(
+                        labelId: folder.folderID,
+                        name: folder.name.stringResource
+                    )))
+        }
     }
 
     private func requestNotificationAuthorizationIfApplicable() {

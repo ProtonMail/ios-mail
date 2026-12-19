@@ -20,9 +20,56 @@ import SwiftUI
 
 struct MailboxLiquidUnreadToolbarButton: ToolbarContent {
     let state: UnreadButtonState
+    /// iPhone Duo vertical bar: items need an icon and a title, so the filter becomes a labeled icon with a badge.
+    var prefersIconLabel: Bool = false
     let action: () -> Void
 
     var body: some ToolbarContent {
+        if prefersIconLabel {
+            iconLabelItemWithPriority
+        } else {
+            textButtonItem
+        }
+    }
+
+    /// The unread filter is the mailbox's main bottom-bar control, so it overflows last.
+    @ToolbarContentBuilder
+    private var iconLabelItemWithPriority: some ToolbarContent {
+        if #available(iOS 27.0, *) {
+            iconLabelItem
+                .visibilityPriority(.high)
+        } else {
+            iconLabelItem
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var iconLabelItem: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            Button(action: action) {
+                Label {
+                    Text(L10n.Mailbox.unread)
+                } icon: {
+                    Image(systemName: state.isSelected ? "envelope.badge.fill" : "envelope.badge")
+                }
+            }
+            .badge(unreadBadgeCount)
+            .tint(state.isSelected ? DS.Color.InteractionBrand.norm : DS.Color.Icon.norm)
+            .accessibilityValue(state.counterState.string)
+        }
+    }
+
+    private var unreadBadgeCount: Int {
+        switch state.counterState {
+        case .known(let unreadCount):
+            Int(clamping: unreadCount)
+        case .unknown:
+            0
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var textButtonItem: some ToolbarContent {
         ToolbarItem(placement: .bottomBar) {
             Button(action: action) {
                 HStack(spacing: DS.Spacing.compact) {

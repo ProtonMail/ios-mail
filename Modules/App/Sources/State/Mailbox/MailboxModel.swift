@@ -37,6 +37,8 @@ final class MailboxModel: ObservableObject {
     @Published var emptyFolderBanner: EmptyFolderBanner?
     let selectionMode: SelectionMode = .init()
     @Published var selectedMailbox: SelectedMailbox
+    /// `.split` while the mailbox is shown inside `MailSplitView` (regular width: iPhone Duo inner display, iPad).
+    @Published private(set) var layout: MailLayout = .stack
 
     let mailSettingsLiveQuery: MailSettingLiveQuerying
     @ObservedObject private var appRoute: AppRouteState
@@ -44,6 +46,8 @@ final class MailboxModel: ObservableObject {
     let draftPresenter: DraftPresenter
     let loadingBarPresenter = LoadingBarPresenter()
     let goToNextConversationNotifier = GoToNextPageNotifier()
+    /// Top row of the mailbox list, restored when the list is rebuilt for the other layout.
+    let listScrollAnchor = ListScrollAnchor<ID>()
     private let ratingBooster: RatingBooster
 
     private var messageScroller: MessageScroller?
@@ -218,11 +222,17 @@ extension MailboxModel {
 
     private func replaceCurrentNavigationPath(with openedItem: MailboxMessageSeed) {
         Task {
+            guard layout == .stack else {
+                state.openedDetail = .messageSeed(openedItem)
+                return
+            }
+
             if !state.navigationPath.isEmpty {
                 state.navigationPath.removeLast(state.navigationPath.count)
                 try await Task.sleep(for: Self.estimatedBackNavigationDuration)
             }
 
+            state.openedDetail = .messageSeed(openedItem)
             state.navigationPath.append(openedItem)
         }
     }
@@ -662,7 +672,13 @@ extension MailboxModel {
             openDraftMessage(messageId: item.id)
             return
         }
-        state.navigationPath.append(item)
+        open(.mailboxItem(item))
+    }
+
+    private func open(_ destination: MailboxDetailDestination) {
+        state.openedDetail = destination
+        guard layout == .stack else { return }
+        destination.append(to: &state.navigationPath)
     }
 
     func onLongPress(mailboxItem: MailboxItemCellUIModel) {
@@ -790,8 +806,31 @@ extension MailboxModel {
     }
 
     private func goBackToMailbox() {
+        guard layout == .stack else {
+            closeDetail()
+            return
+        }
         guard !state.navigationPath.isEmpty else { return }
         state.navigationPath.removeLast()
+    }
+
+    /// Clears the detail column of the split layout (shows the empty state).
+    func closeDetail() {
+        state.openedDetail = nil
+    }
+
+    /// Switches between the phone stack and the split layout without losing the opened conversation:
+    /// the conversation pushed on the stack becomes the detail column's selection and vice versa.
+    /// `MailboxModel` itself (list data, selected mailbox, filters) is shared by both layouts.
+    func updateLayout(_ newLayout: MailLayout) {
+        guard newLayout != layout else { return }
+        layout = newLayout
+
+        var path = NavigationPath()
+        if newLayout == .stack, let openedDetail = state.openedDetail {
+            openedDetail.append(to: &path)
+        }
+        state.navigationPath = path
     }
 }
 
@@ -809,6 +848,9 @@ extension MailboxModel {
     }
 
     func navigationPathChanged(_: NavigationPath, newValue: NavigationPath) {
+        if layout == .stack, newValue.isEmpty {
+            state.openedDetail = nil
+        }
         Task {
             do {
                 try await ratingBooster.feed(navigationPath: newValue)
@@ -828,6 +870,8 @@ extension MailboxModel {
         var attachmentPresented: AttachmentViewConfig?
         var isSearchPresented = false
         var navigationPath: NavigationPath = .init()
+        /// The conversation (or message) open in either layout. Survives fold/unfold on iPhone Duo.
+        var openedDetail: MailboxDetailDestination?
 
         var swipeActions: AssignedSwipeActions = .init(left: .noAction, right: .noAction)
 
@@ -849,5 +893,19 @@ extension MailboxModel {
 extension MailboxItemCellUIModel {
     func toSelectedItem() -> MailboxSelectedItem {
         .init(id: id, isRead: isRead, isStarred: isStarred)
+    }
+}
+
+enum MailboxDetailDestination: Hashable {
+    case mailboxItem(MailboxItemCellUIModel)
+    case messageSeed(MailboxMessageSeed)
+
+    func append(to path: inout NavigationPath) {
+        switch self {
+        case .mailboxItem(let item):
+            path.append(item)
+        case .messageSeed(let seed):
+            path.append(seed)
+        }
     }
 }

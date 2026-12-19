@@ -39,6 +39,7 @@ extension MailboxBarsState {
 
 struct MailboxListView: View {
     @EnvironmentObject var toastStateStore: ToastStateStore
+    @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
     @ObservedObject private var model: MailboxModel
     private let mailUserSession: MailUserSession
 
@@ -59,12 +60,29 @@ struct MailboxListView: View {
                 .modify { view in
                     if #available(iOS 26, *) {
                         view
-                            .mailboxTopSafeAreaBar(state: model.state.barsState.topBarState, action: handleTopBarAction)
+                            .mailboxTopSafeAreaBar(
+                                state: usesVerticalBarItems ? nil : model.state.barsState.topBarState,
+                                action: handleTopBarAction
+                            )
+                    }
+                }
+                .modify { view in
+                    if usesVerticalBarItems {
+                        view
+                            .mailboxTopBarToolbarItems(state: model.state.barsState.topBarState, action: handleTopBarAction)
+                    } else {
+                        view
                     }
                 }
         }
         .onChange(of: model.state.barsState.unreadButtonState.isSelected) { model.onUnreadFilterChange() }
         .onChange(of: model.state.barsState.spamTrashToggleState) { model.onIncludeSpamTrashFilterChange() }
+    }
+
+    /// On the iPhone Duo outer display the whole mailbox toolbar is shown in the vertical bar, so the
+    /// in-content top bar (spam/trash filter, select all) moves into system toolbar items.
+    private var usesVerticalBarItems: Bool {
+        hasVerticalToolbar && model.layout == .stack
     }
 
     private func handleTopBarAction(_ action: MailboxTopBarAction) {
@@ -87,6 +105,7 @@ extension MailboxListView {
         )
 
         config.swipeActions = model.state.swipeActions
+        config.scrollAnchor = model.listScrollAnchor
 
         config.listEventHandler = .init(
             listAtTop: { isListAtTop = $0 },
@@ -129,13 +148,17 @@ extension MailboxListView {
             mailUserSession: mailUserSession,
             mailbox: model.mailbox,
             liquidComposeButton: {
-                MailboxLiquidComposeToolbarButton {
+                MailboxLiquidComposeToolbarButton(
+                    isHidden: model.layout == .split,
+                    prefersPinnedPlacement: usesVerticalBarItems
+                ) {
                     model.createDraft()
                 }
             },
             liquidUnreadButton: {
                 MailboxLiquidUnreadToolbarButton(
                     state: model.state.barsState.unreadButtonState,
+                    prefersIconLabel: usesVerticalBarItems,
                     action: { model.state.barsState.unreadButtonState.isSelected.toggle() }
                 )
             }
