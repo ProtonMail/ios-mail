@@ -19,9 +19,27 @@ import InboxDesignSystem
 import SwiftUI
 
 public enum ToolbarItemFactory {
+    /// On iOS 27.1+ the back button uses the cancellation placement: on iPhone Duo that keeps it at the top of
+    /// the vertical bar and out of the overflow menu. Elsewhere it's still the leading navigation bar item.
+    @ToolbarContentBuilder
     public static func back(action: @escaping () -> Void) -> some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            ButtonFactory.back(action: action)
+        if #available(iOS 27.1, *) {
+            ToolbarItem(placement: .cancellationAction) {
+                ButtonFactory.back(action: action)
+            }
+        } else {
+            ToolbarItem(placement: .topBarLeading) {
+                ButtonFactory.back(action: action)
+            }
+        }
+    }
+
+    /// Close button for the conversation shown in a split view's detail column.
+    @ToolbarContentBuilder
+    public static func closeDetail(title: LocalizedStringResource, action: @escaping () -> Void) -> some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(title, systemImage: "xmark", action: action)
+                .tint(DS.Color.Icon.norm)
         }
     }
 

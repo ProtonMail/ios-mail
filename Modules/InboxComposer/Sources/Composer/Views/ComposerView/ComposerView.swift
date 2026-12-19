@@ -219,13 +219,7 @@ struct ComposerView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            ButtonFactory.close {
-                Task {
-                    await model.dismissComposerManually(dismissAction: dismiss)
-                }
-            }
-        }
+        closeToolbarItem
 
         ToolbarItem(placement: .topBarTrailing) {
             ScheduleSendButton {
@@ -238,13 +232,54 @@ struct ComposerView: View {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
 
-        ToolbarItem(placement: .topBarTrailing) {
-            if model.state.isSending {
-                sendingLoadingIndicator
-            } else {
-                sendButton
-                    .disabled(!model.state.isSendAvailable)
+        sendToolbarItem
+    }
+
+    /// iOS 27.1+: Close in the cancellation position stays at the top of the iPhone Duo vertical bar.
+    @ToolbarContentBuilder
+    private var closeToolbarItem: some ToolbarContent {
+        if #available(iOS 27.1, *) {
+            ToolbarItem(placement: .cancellationAction) {
+                closeButton
             }
+        } else {
+            ToolbarItem(placement: .topBarLeading) {
+                closeButton
+            }
+        }
+    }
+
+    private var closeButton: some View {
+        ButtonFactory.close {
+            Task {
+                await model.dismissComposerManually(dismissAction: dismiss)
+            }
+        }
+    }
+
+    /// iOS 27.1+: Send is the prominent action, pinned to the trailing edge (top of the vertical bar on iPhone Duo).
+    /// It's a custom view, so it's allowed into the vertical bar explicitly.
+    @ToolbarContentBuilder
+    private var sendToolbarItem: some ToolbarContent {
+        if #available(iOS 27.1, *) {
+            ToolbarItem(placement: .topBarPinnedTrailing) {
+                sendOrProgress
+            }
+            .axisBehavior(.verticalPreferred)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                sendOrProgress
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sendOrProgress: some View {
+        if model.state.isSending {
+            sendingLoadingIndicator
+        } else {
+            sendButton
+                .disabled(!model.state.isSendAvailable)
         }
     }
 

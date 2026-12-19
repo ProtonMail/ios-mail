@@ -28,17 +28,24 @@ struct MailboxScreen: View {
     @EnvironmentObject private var appUIStateStore: AppUIStateStore
     @EnvironmentObject private var toastStateStore: ToastStateStore
     @Environment(\.requestReview) private var requestReview
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @StateObject private var mailboxModel: MailboxModel
     @State private var isAccountManagerPresented = false
     @State private var animateComposeButtonSafeAreaChanges = false
+    @State private var splitColumnVisibility: NavigationSplitViewVisibility = .all
     private let userSession: MailUserSession
+    /// Sidebar shown as the first column of the split layout. The phone layout uses the slide-out sidebar
+    /// owned by `HomeScreen` instead.
+    private let sidebarColumn: SidebarScreen?
 
     init(
         mailSettingsLiveQuery: MailSettingLiveQuerying,
         appRoute: AppRouteState,
         userSession: MailUserSession,
-        draftPresenter: DraftPresenter
+        draftPresenter: DraftPresenter,
+        sidebarColumn: SidebarScreen? = nil
     ) {
+        self.sidebarColumn = sidebarColumn
         _mailboxModel = StateObject(
             wrappedValue: MailboxModel(
                 mailSettingsLiveQuery: mailSettingsLiveQuery,
@@ -53,38 +60,40 @@ struct MailboxScreen: View {
     // MARK: - View
 
     var body: some View {
+        layoutBody
+            .onLoad {
+                mailboxModel.setupRatingBooster(requestReview: requestReview, toastStateStore: toastStateStore)
+            }
+            .onChange(of: horizontalSizeClass, initial: true) { _, sizeClass in
+                // The same MailboxModel serves both layouts, so folding or unfolding an iPhone Duo keeps the
+                // selected mailbox, the loaded list and the opened conversation.
+                mailboxModel.updateLayout(MailLayout(horizontalSizeClass: sizeClass))
+            }
+            .onChange(of: mailboxModel.state.navigationPath, initial: true, mailboxModel.navigationPathChanged)
+            .onChange(of: mailboxModel.toast) { showToast($1) }
+            .accessibilityIdentifier(MailboxScreenIdentifiers.rootItem)
+            .accessibilityElement(children: .contain)
+            .environment(\.confirmLink, mailboxModel.state.confirmLink)
+            .environment(\.goToNextPageNotifier, mailboxModel.goToNextConversationNotifier)
+            .environment(\.proceedAfterMove, mailboxModel.proceedAfterMove)
+            .environment(\.mailLayout, mailboxModel.layout)
+            .environmentObject(mailboxModel.loadingBarPresenter)
+    }
+
+    @ViewBuilder
+    private var layoutBody: some View {
+        switch mailboxModel.layout {
+        case .stack:
+            stackLayout
+        case .split:
+            splitLayout
+        }
+    }
+
+    /// Phone layout (and iPhone Duo outer display): conversations are pushed on a navigation stack.
+    private var stackLayout: some View {
         NavigationStack(path: $mailboxModel.state.navigationPath) {
-            mailboxScreen
-                .labelAsSheet(
-                    mailbox: { mailboxModel.mailbox.unsafelyUnwrapped },
-                    mailUserSession: userSession,
-                    input: $mailboxModel.state.labelAsSheetPresented
-                )
-                .moveToSheet(
-                    mailbox: { mailboxModel.mailbox.unsafelyUnwrapped },
-                    mailUserSession: userSession,
-                    input: $mailboxModel.state.moveToSheetPresented,
-                    navigation: { _ in
-                        mailboxModel.state.moveToSheetPresented = nil
-                    }
-                )
-                .fullScreenCover(isPresented: $mailboxModel.state.isSearchPresented) {
-                    SearchScreen(
-                        userSession: userSession,
-                        loadingBarPresenter: mailboxModel.loadingBarPresenter,
-                        mailSettingsLiveQuery: mailboxModel.mailSettingsLiveQuery
-                    )
-                }
-                .fullScreenCover(item: $mailboxModel.state.attachmentPresented) { config in
-                    AttachmentView(config: config)
-                        .edgesIgnoringSafeArea([.top, .bottom])
-                }
-                .sheet(
-                    item: $mailboxModel.state.upsellPresented,
-                    content: { upsellScreenModel in
-                        UpsellScreen(model: upsellScreenModel)
-                    }
-                )
+            mailboxContent
                 .navigationDestination(for: MailboxItemCellUIModel.self) { uiModel in
                     mailboxItemDestination(uiModel: uiModel)
                 }
@@ -92,17 +101,71 @@ struct MailboxScreen: View {
                     messageSeedDestination(seed: seed)
                 }
         }
-        .onLoad {
-            mailboxModel.setupRatingBooster(requestReview: requestReview, toastStateStore: toastStateStore)
+    }
+
+    /// Regular width (iPhone Duo inner display, iPad): sidebar | list | conversation.
+    private var splitLayout: some View {
+        MailSplitView(columnVisibility: $splitColumnVisibility, hasDetail: mailboxModel.state.openedDetail != nil) {
+            sidebarColumn
+        } content: {
+            mailboxContent
+        } detail: {
+            splitDetail
         }
-        .onChange(of: mailboxModel.state.navigationPath, initial: true, mailboxModel.navigationPathChanged)
-        .onChange(of: mailboxModel.toast) { showToast($1) }
-        .accessibilityIdentifier(MailboxScreenIdentifiers.rootItem)
-        .accessibilityElement(children: .contain)
-        .environment(\.confirmLink, mailboxModel.state.confirmLink)
-        .environment(\.goToNextPageNotifier, mailboxModel.goToNextConversationNotifier)
-        .environment(\.proceedAfterMove, mailboxModel.proceedAfterMove)
-        .environmentObject(mailboxModel.loadingBarPresenter)
+    }
+
+    @ViewBuilder
+    private var splitDetail: some View {
+        Group {
+            if let openedDetail = mailboxModel.state.openedDetail {
+                conversationSeedDestination(seed: openedDetail.seed(selectedMailbox: mailboxModel.selectedMailbox))
+                    .id(openedDetail)
+            } else {
+                MailDetailEmptyView()
+            }
+        }
+        .toolbar {
+            // Only the detail column gets the vertical bar on iPhone Duo, so the app-wide compose action
+            // lives here in the split layout (pinned to the top of the bar, below Close).
+            MailboxComposeToolbarItem(prefersPinnedPlacement: true) {
+                mailboxModel.createDraft()
+            }
+        }
+        .environment(\.closeConversationDetail, mailboxModel.closeDetail)
+    }
+
+    private var mailboxContent: some View {
+        mailboxScreen
+            .labelAsSheet(
+                mailbox: { mailboxModel.mailbox.unsafelyUnwrapped },
+                mailUserSession: userSession,
+                input: $mailboxModel.state.labelAsSheetPresented
+            )
+            .moveToSheet(
+                mailbox: { mailboxModel.mailbox.unsafelyUnwrapped },
+                mailUserSession: userSession,
+                input: $mailboxModel.state.moveToSheetPresented,
+                navigation: { _ in
+                    mailboxModel.state.moveToSheetPresented = nil
+                }
+            )
+            .fullScreenCover(isPresented: $mailboxModel.state.isSearchPresented) {
+                SearchScreen(
+                    userSession: userSession,
+                    loadingBarPresenter: mailboxModel.loadingBarPresenter,
+                    mailSettingsLiveQuery: mailboxModel.mailSettingsLiveQuery
+                )
+            }
+            .fullScreenCover(item: $mailboxModel.state.attachmentPresented) { config in
+                AttachmentView(config: config)
+                    .edgesIgnoringSafeArea([.top, .bottom])
+            }
+            .sheet(
+                item: $mailboxModel.state.upsellPresented,
+                content: { upsellScreenModel in
+                    UpsellScreen(model: upsellScreenModel)
+                }
+            )
     }
 }
 
@@ -143,6 +206,7 @@ extension MailboxScreen {
         .mainToolbar(
             title: mailboxModel.state.mailboxTitle,
             selectionMode: mailboxModel.selectionMode.selectionState,
+            showsMenuButton: mailboxModel.layout == .stack,
             onEvent: handleMainToolbarEvent,
             avatarView: {
                 mailboxModel.accountManagerCoordinator.avatarView()

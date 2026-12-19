@@ -34,6 +34,8 @@ struct MailboxItemsListViewConfiguration {
     var listEventHandler: MailboxItemsListEventHandler?
     /// Listener for events related to the cells of the list.
     var cellEventHandler: MailboxItemsCellEventHandler?
+    /// Keeps the top row across list rebuilds (iPhone Duo fold/unfold switches layouts).
+    var scrollAnchor: ListScrollAnchor<ID>?
 }
 
 extension MailboxItemsListViewConfiguration {

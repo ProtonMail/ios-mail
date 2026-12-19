@@ -23,6 +23,7 @@ import proton_app_uniffi
 
 struct ConversationsPageViewController: View {
     @Environment(\.presentationMode) var presentationMode
+    @Environment(\.closeConversationDetail) private var closeConversationDetail
     @Environment(MessageQuickLook.self) private var messageQuickLook
 
     let startingItem: ConversationDetailSeed
@@ -61,7 +62,12 @@ struct ConversationsPageViewController: View {
         }
         .navigationBarBackButtonHidden()
         .toolbar {
-            ToolbarItemFactory.back { presentationMode.wrappedValue.dismiss() }
+            if let closeConversationDetail {
+                // Split layout: there is nothing to pop, so the leading item closes the detail column.
+                ToolbarItemFactory.closeDetail(title: DuoL10n.closeConversation, action: closeConversationDetail)
+            } else {
+                ToolbarItemFactory.back { presentationMode.wrappedValue.dismiss() }
+            }
         }
         .background {
             if let activeModel {

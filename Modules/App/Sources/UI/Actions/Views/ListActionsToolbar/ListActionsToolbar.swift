@@ -49,6 +49,7 @@ extension View {
 private struct ListActionBarViewModifier<ComposeButton: ToolbarContent, UnreadButton: ToolbarContent>: ViewModifier {
     @EnvironmentObject private var toastStateStore: ToastStateStore
     @EnvironmentObject private var refreshToolbarNotifier: RefreshToolbarNotifier
+    @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
 
     let initialState: ListActionsToolbarState
     let selectedIds: [ID]
@@ -196,16 +197,29 @@ private struct ListActionBarViewModifier<ComposeButton: ToolbarContent, UnreadBu
                     }
                 },
                 label: {
-                    action.displayData.image
-                        .foregroundStyle(DS.Color.Icon.norm)
+                    actionLabel(action.displayData)
                 })
         } else {
             Button(action: {
                 store.handle(action: .actionSelected(action, ids: state.selectedIds))
             }) {
-                action.displayData.image
-                    .foregroundStyle(DS.Color.Icon.norm)
+                actionLabel(action.displayData)
             }
+        }
+    }
+
+    /// Image-only labels as before; on iPhone Duo items need a title too, or they stay out of the vertical bar.
+    @ViewBuilder
+    private func actionLabel(_ displayData: ActionDisplayData) -> some View {
+        if hasVerticalToolbar {
+            Label {
+                Text(displayData.title)
+            } icon: {
+                displayData.image
+            }
+        } else {
+            displayData.image
+                .foregroundStyle(DS.Color.Icon.norm)
         }
     }
 }

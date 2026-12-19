@@ -47,18 +47,46 @@ struct SidebarScreen: View {
     private let animationDuration = 0.2
     private let selectedItem: (SidebarItem) -> Void
     private let appVersionProvider: AppVersionProvider
+    private let presentation: SidebarPresentation
 
     init(
         screenModel: SidebarModel,
         appVersionProvider: AppVersionProvider = .init(),
+        presentation: SidebarPresentation = .slideOut,
         selectedItem: @escaping (SidebarItem) -> Void
     ) {
         self.screenModel = screenModel
         self.selectedItem = selectedItem
         self.appVersionProvider = appVersionProvider
+        self.presentation = presentation
     }
 
     var body: some View {
+        switch presentation {
+        case .slideOut:
+            slideOutBody
+        case .column:
+            columnBody
+        }
+    }
+
+    /// Sidebar shown as the first column of `MailSplitView` on regular width (iPhone Duo inner display, iPad).
+    /// No drag gesture, dimming or offset: the split view owns showing and hiding the column.
+    private var columnBody: some View {
+        ZStack(alignment: .topLeading) {
+            sideBarBackground
+            sideBarItemsList
+                .safeAreaPadding(.top, headerHeight)
+            header
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(SidebarScreenIdentifiers.rootItem)
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear { screenModel.handle(action: .viewAppear) }
+        .onOpenURL(perform: handleDeepLink)
+    }
+
+    private var slideOutBody: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 opacityBackground
@@ -395,7 +423,9 @@ struct SidebarScreen: View {
     private func select(item: SidebarItem) {
         screenModel.handle(action: .select(item: item))
         selectedItem(item)
-        appUIStateStore.toggleSidebar(isOpen: !item.hideSidebar)
+        if presentation == .slideOut {
+            appUIStateStore.toggleSidebar(isOpen: !item.hideSidebar)
+        }
     }
 
     private func handleDeepLink(_ deepLink: URL) {
@@ -417,6 +447,13 @@ struct SidebarScreen: View {
     private var isCloserToOpenThanClosed: Bool {
         appUIStateStore.sidebarState.visibleWidth > appUIStateStore.sidebarWidth / 2
     }
+}
+
+enum SidebarPresentation {
+    /// Today's phone behavior: a panel that slides in over the mailbox.
+    case slideOut
+    /// A permanent column inside a `NavigationSplitView`.
+    case column
 }
 
 struct SidebarScreenIdentifiers {

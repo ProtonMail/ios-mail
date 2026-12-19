@@ -35,6 +35,7 @@ struct PaginatedListView<
         dataSource.state.viewState
     }
     private var onScrollEvent: ((_ event: ListScrollOffsetTrackerView.ScrollEvent) -> Void)?
+    private let scrollAnchor: ListScrollAnchor<Item.ID>?
 
     @State private var listRealTopOffset: CGFloat = 0
 
@@ -43,8 +44,10 @@ struct PaginatedListView<
         headerView: @escaping () -> HeaderView?,
         emptyListView: @escaping () -> EmptyListView,
         cellView: @escaping (Int, Item) -> CellView,
-        onScrollEvent: ((_ event: ListScrollOffsetTrackerView.ScrollEvent) -> Void)? = nil
+        onScrollEvent: ((_ event: ListScrollOffsetTrackerView.ScrollEvent) -> Void)? = nil,
+        scrollAnchor: ListScrollAnchor<Item.ID>? = nil
     ) {
+        self.scrollAnchor = scrollAnchor
         self.dataSource = dataSource
         self.headerView = headerView
         self.emptyListView = emptyListView
@@ -68,6 +71,20 @@ struct PaginatedListView<
     }
 
     private var dataStateView: some View {
+        ScrollViewReader { proxy in
+            list
+                .onAppear {
+                    // The list is rebuilt when an iPhone Duo folds or unfolds (stack <-> split layout).
+                    // Put the row that was at the top back at the top.
+                    guard let anchorID = scrollAnchor?.topVisibleID else { return }
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(anchorID, anchor: .top)
+                    }
+                }
+        }
+    }
+
+    private var list: some View {
         List {
             ListScrollOffsetTrackerView(listTopOffset: listRealTopOffset) { event in
                 onScrollEvent?(event)
@@ -79,9 +96,13 @@ struct PaginatedListView<
             ForEachEnumerated(dataSource.state.items, id: \.element.id) { item, index in
                 cellView(index, item)
                     .onAppear {
+                        scrollAnchor?.rowAppeared(id: item.id, index: index)
                         if item == dataSource.state.items.last {
                             dataSource.fetchNextPageIfNeeded()
                         }
+                    }
+                    .onDisappear {
+                        scrollAnchor?.rowDisappeared(id: item.id)
                     }
             }
 
@@ -176,4 +197,27 @@ enum PaginatedListViewState: Equatable {
     }
 
     return WrapperView()
+}
+
+/// Remembers which row is at the top of a list so a rebuilt list can scroll back to it.
+/// A plain reference type on purpose: updating it while scrolling must not re-render the screen.
+@MainActor
+final class ListScrollAnchor<ID: Hashable> {
+    private var visibleRows: [ID: Int] = [:]
+    private(set) var topVisibleID: ID?
+
+    func rowAppeared(id: ID, index: Int) {
+        visibleRows[id] = index
+        updateTop()
+    }
+
+    func rowDisappeared(id: ID) {
+        visibleRows[id] = nil
+        updateTop()
+    }
+
+    private func updateTop() {
+        guard let top = visibleRows.min(by: { $0.value < $1.value }) else { return }
+        topVisibleID = top.key
+    }
 }

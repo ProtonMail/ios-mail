@@ -43,6 +43,7 @@ extension View {
 }
 
 struct ConversationToolbarModifier: ViewModifier {
+    @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
     private let actions: ConversationToolbarActions?
     private let mailbox: () -> Mailbox
     private let messageAppearanceOverrideStore: MessageAppearanceOverrideStore
@@ -100,8 +101,7 @@ struct ConversationToolbarModifier: ViewModifier {
                 actionTapped: messageActionSelected,
                 editToolbarTapped: { editToolbarTapped(.message) }
             ) {
-                InternalAction.more.displayData.image
-                    .foregroundStyle(DS.Color.Icon.norm)
+                actionLabel(InternalAction.more.displayData)
             }
         }
     }
@@ -114,8 +114,7 @@ struct ConversationToolbarModifier: ViewModifier {
                 actionTapped: conversationActionSelected,
                 editToolbarTapped: { editToolbarTapped(.conversation) }
             ) {
-                InternalAction.more.displayData.image
-                    .foregroundStyle(DS.Color.Icon.norm)
+                actionLabel(InternalAction.more.displayData)
             }
         }
     }
@@ -131,10 +130,24 @@ struct ConversationToolbarModifier: ViewModifier {
                 moreActionsMenu()
             } else {
                 Button(action: { Task { await selected(action) } }) {
-                    action.displayData.image
-                        .foregroundStyle(DS.Color.Icon.norm)
+                    actionLabel(action.displayData)
                 }
             }
+        }
+    }
+
+    /// Image-only labels as before; on iPhone Duo items need a title too, or they stay out of the vertical bar.
+    @ViewBuilder
+    private func actionLabel(_ displayData: ActionDisplayData) -> some View {
+        if hasVerticalToolbar {
+            Label {
+                Text(displayData.title)
+            } icon: {
+                displayData.image
+            }
+        } else {
+            displayData.image
+                .foregroundStyle(DS.Color.Icon.norm)
         }
     }
 }

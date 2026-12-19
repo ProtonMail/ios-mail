@@ -96,7 +96,8 @@ struct MailboxItemsListView<EmptyView: View, ComposeButton: ToolbarContent, Unre
                 case .onChangeOffset(let offset):
                     self.listPullOffset.send(offset)
                 }
-            }
+            },
+            scrollAnchor: config.scrollAnchor
         )
         .scrollDisabled(isScrollingDisabled)
         .listStyle(.plain)
